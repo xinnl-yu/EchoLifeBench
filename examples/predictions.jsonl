@@ -1,0 +1,6 @@
+{"item_id": "example-camus-view-001", "response": "The left atrium and ventricle are both visible with the two-chamber geometry. Answer: A"}
+{"item_id": "example-fetal-diagnostic-001", "response": "I cannot determine this from the provided image."}
+{"item_id": "example-camus-frame-a-001", "response": "Opening is largest at index 12. Answer: C"}
+{"item_id": "example-camus-frame-b-001", "response": "The end-diastolic frame appears slightly later. Frame index: 13"}
+{"item_id": "example-camus-ef-001", "response": "Reduced systolic excursion. Measurement: 58.5%"}
+{"item_id": "example-camus-point-001", "response": "Point: [0.52, 0.46]"}

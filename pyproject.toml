@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "echolifebench"
+version = "0.1.0"
+description = "Evaluation utilities for the EchoLifeBench echocardiography benchmark"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "EchoLifeBench authors" }]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7.4"]
+
+[tool.setuptools]
+packages = ["echolifebench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,77 @@
+"""Smoke tests for the EchoLifeBench scoring utilities."""
+
+import dataclasses
+from pathlib import Path
+
+import pytest
+
+from echolifebench import evaluate, load_items, load_predictions, score_item
+
+ROOT = Path(__file__).resolve().parents[1]
+ITEMS = ROOT / "examples" / "items.jsonl"
+PREDICTIONS = ROOT / "examples" / "predictions.jsonl"
+
+
+@pytest.fixture(scope="module")
+def items():
+    return load_items(ITEMS)
+
+
+@pytest.fixture(scope="module")
+def predictions():
+    return load_predictions(PREDICTIONS)
+
+
+def _by_id(items):
+    return {item.item_id: item for item in items}
+
+
+def test_examples_load(items):
+    assert len(items) == 6
+    assert {i.task_family for i in items} == {"classification", "localization", "measurement"}
+
+
+def test_classification_correct_and_invalid(items):
+    by_id = _by_id(items)
+    correct = score_item(by_id["example-camus-view-001"], "The geometry is two-chamber. Answer: A")
+    assert correct["valid"] and correct["correct"]
+
+    invalid = score_item(by_id["example-fetal-diagnostic-001"], "I cannot determine this.")
+    assert not invalid["valid"] and not invalid["correct"]
+
+
+def test_frame_tolerance(items):
+    by_id = _by_id(items)
+    record = score_item(by_id["example-camus-frame-b-001"], "Frame index: 13")
+    assert record["valid"] and not record["exact"] and record["within_tolerance"]
+
+
+def test_measurement_errors(items):
+    by_id = _by_id(items)
+    record = score_item(by_id["example-camus-ef-001"], "Measurement: 58.5%")
+    assert record["valid"] and record["abs_error"] == pytest.approx(3.5)
+    assert record["rel_error"] == pytest.approx(3.5 / 62.0)
+
+
+def test_measurement_unit_conversion(items):
+    by_id = _by_id(items)
+    item = dataclasses.replace(by_id["example-camus-ef-001"], answer={"value": 5.0, "unit": "cm"})
+    record = score_item(item, "Measurement: 50 mm")
+    assert record["valid"] and record["prediction"]["value"] == pytest.approx(5.0)
+
+
+def test_point_distance(items):
+    by_id = _by_id(items)
+    record = score_item(by_id["example-camus-point-001"], "Point: [0.52, 0.46]")
+    assert record["valid"]
+    assert record["distance"] == pytest.approx(0.0141421, abs=1e-6)
+    assert record["pck_0.02"] and record["pck_0.10"]
+
+
+def test_evaluate_report(items, predictions):
+    report = evaluate(items, predictions)
+    assert report["summary"]["n_items"] == 6
+    assert report["summary"]["n_valid"] == 5
+    assert report["by_task"]["CAMUS-VIEW-2C"]["balanced_accuracy"] == 1.0
+    frame = report["by_task"]["CAMUS-KEYFRAME-LOC [frame]"]
+    assert frame["exact_accuracy"] == 0.0 and frame["tolerance_accuracy"] == 1.0
