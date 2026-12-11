@@ -4,3 +4,4 @@
 {"item_id": "example-camus-frame-b-001", "response": "The end-diastolic frame appears slightly later. Frame index: 13"}
 {"item_id": "example-camus-ef-001", "response": "Reduced systolic excursion. Measurement: 58.5%"}
 {"item_id": "example-camus-point-001", "response": "Point: [0.52, 0.46]"}
+{"item_id": "example-lvh-line-001", "response": "Endpoints: [0.80, 0.70] to [0.20, 0.30]"}

@@ -1,93 +1,149 @@
 # EchoLifeBench
 
-Evaluation code for **EchoLifeBench**, a multitask echocardiography vision–language
-benchmark spanning fetal, pediatric and adult studies (8,940 items; 47 tasks;
-18 classification, 16 localization and 34 measurement targets).
+Evaluation code and a local demo for **EchoLifeBench**, a multitask
+echocardiography vision-language benchmark spanning fetal, pediatric, and adult
+populations.
 
-This repository contains the scoring utilities, the item/response schema, and a
-small set of de-identified example items. Raw images and patient identifiers are
-not distributed here.
+The benchmark contains 8,940 visual-question-answering items across 47 task
+definitions and 68 scored targets. It evaluates fixed-choice classification,
+frame/point/line localization, and quantitative measurement.
+
+> **Data boundary:** this public repository contains code and synthetic examples
+> only. It does not contain clinical images, DICOM files, patient identifiers,
+> private benchmark items, credentials, or raw private-cohort responses.
+
+## What is included
+
+| Path | Contents |
+|---|---|
+| `echolifebench/` | Schemas, response parsing, item scoring, metrics, and CLI |
+| `demo/` | Dependency-free local browser demo using synthetic examples |
+| `examples/` | Seven synthetic JSONL items and example predictions |
+| `scripts/` | Item validation, multi-model evaluation, and privacy checks |
+| `tests/` | Unit tests for scoring, demo boundaries, and release safety |
+| `docs/` | Item schema, scoring rules, data access, and reproducibility notes |
+
+Historical server snapshots and one-off experimental scripts are intentionally
+not part of the public release. The repository exposes the maintained scoring
+path used for reproducible evaluation instead of hundreds of environment-bound
+intermediate scripts.
 
 ## Install
 
+Python 3.10 or newer is required.
+
 ```bash
-pip install -r requirements.txt
-pip install -e .
+python -m pip install -e .
 ```
 
-Python 3.10+ is required. The scoring code has no dependencies outside the
-standard library; `requirements.txt` only pins the optional utilities used by
-the example script.
-
-## Quick start
-
-Score a prediction file against the example items:
+For development and tests:
 
 ```bash
-python -m echolifebench.score examples/items.jsonl examples/predictions.jsonl
+python -m pip install -e ".[test]"
+python -m pytest -q
+```
+
+## Score predictions
+
+```bash
+python -m echolifebench.score \
+  examples/items.jsonl \
+  examples/predictions.jsonl \
+  --out reports/example-report.json
+```
+
+The installed command is equivalent:
+
+```bash
+echolifebench-score examples/items.jsonl examples/predictions.jsonl
 ```
 
 Programmatic use:
 
 ```python
-from echolifebench import load_items, load_predictions, evaluate
+from echolifebench import evaluate, load_items, load_predictions
 
 items = load_items("examples/items.jsonl")
-preds = load_predictions("examples/predictions.jsonl")
-report = evaluate(items, preds)
+predictions = load_predictions("examples/predictions.jsonl")
+report = evaluate(items, predictions)
 print(report["summary"])
 ```
 
-## Item schema
+## Run the demo
 
-See [`docs/item_schema.md`](docs/item_schema.md). In short, every item carries a
-prompt, a task family, a track and a structured reference answer:
+```bash
+python -m demo.app
+```
+
+Open <http://127.0.0.1:8000>. The interface sends responses to the same
+`score_item` function used by the Python API. Its ultrasound-like viewport is
+CSS-generated and contains no medical data.
+
+## Public item format
+
+Every item is one JSON object. Track A classification is scored by **option
+ID**, not by comparing free-text semantic labels:
 
 ```json
 {
-  "item_id": "camus-view-example-001",
+  "item_id": "example-camus-view-001",
   "dataset": "CAMUS",
   "task_id": "CAMUS-VIEW-2C",
   "task_family": "classification",
   "track": "A",
-  "input_protocol": "single_frame",
-  "prompt": "Which echocardiographic view is shown in the image? ...",
-  "options": [{"id": "A", "text": "Apical two-chamber view (A2C)"},
-              {"id": "B", "text": "Apical four-chamber view (A4C)"}],
-  "answer": {"option_id": "A"}
+  "prompt": "Which echocardiographic view is shown?",
+  "options": [
+    {"id": "A", "text": "Apical two-chamber view", "class": "a2c"},
+    {"id": "B", "text": "Apical four-chamber view", "class": "a4c"}
+  ],
+  "answer": {"option_id": "A", "class": "a2c"}
 }
 ```
 
-Track A items are fixed-choice and always carry `options`. Track B items are
-open-response and carry a structured `answer` (`frame_index`, `value`/`unit`, or
-normalized `x`/`y`).
+See [the item schema](docs/item_schema.md) and
+[the scoring rules](docs/scoring_rules.md) for all response types.
 
-## Scoring rules
+## Core scoring rules
 
-See [`docs/scoring_rules.md`](docs/scoring_rules.md). Summarised:
+| Family | Primary readout | Invalid-response handling |
+|---|---|---|
+| Classification | balanced accuracy, macro-F1, MCC | retained as failures; MCC uses a predicted-only `INVALID` category |
+| Frame localization | exact and within ±1 frame | retained as failures |
+| Point/line localization | PCK@0.02, PCK@0.05, PCK@0.10 | invalid point fails once; invalid line fails both endpoints |
+| Measurement | MedAE among valid responses, validity rate, relative-error success | invalid responses fail 5%/10% success rates |
 
-| Family | Track | Metric | Rule |
-|---|---|---|---|
-| classification | A | balanced accuracy, macro-F1, MCC | option ID must match; invalid responses count as failures |
-| localization (frame) | A/B | exact and ±1 frame accuracy | `|pred − gold| <= 1` for the tolerance metric |
-| localization (point) | B | PCK@0.02, PCK@0.10 | Euclidean distance in normalized canvas ≤ threshold |
-| measurement | B | MedAE, median relative error | unit-normalized absolute error |
+For line localization, unordered endpoints are matched by minimum total
+Euclidean distance before each endpoint is scored.
 
-## Data
+## Data and privacy
 
-The benchmark is built from public datasets (CAMUS, EchoNet-Dynamic,
-EchoNet-LVH, EchoNet-Pediatric) and an institutional fetal cohort (Fetal-WCSUH).
-Image data are not redistributed in this repository; obtain the public cohorts
-from their original sources and the fetal cohort under the corresponding data
-agreement.
+Public source datasets must be obtained from their original providers under
+their own terms. The institutional fetal cohort is not redistributed here.
+See [data access](docs/data_access.md) for the release boundary.
 
-`examples/items.jsonl` contains synthetic, de-identified items that illustrate
-each task family without exposing real patient material.
+Before every push, run:
+
+```bash
+python scripts/privacy_check.py
+```
+
+The check rejects common clinical-image extensions, credential files, private
+keys, token patterns, and files larger than 20 MiB. It supplements rather than
+replaces manual review.
+
+## Reproducibility
+
+The repository pins the public scoring contract and provides synthetic smoke
+tests. Exact manuscript reproduction additionally requires the frozen private
+item manifest, source-dataset access, model responses, and analysis release.
+See [reproducibility](docs/reproducibility.md) for the expected artifact set.
 
 ## Citation
 
-If you use this code, please cite the EchoLifeBench manuscript.
+If you use this code, cite the EchoLifeBench manuscript. A final BibTeX entry
+will be added after publication metadata are available.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+Code is released under the [MIT License](LICENSE). Dataset licenses and access
+conditions are separate and are not changed by this repository.

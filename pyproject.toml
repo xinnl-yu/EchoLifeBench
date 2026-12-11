@@ -12,11 +12,18 @@ license = { text = "MIT" }
 authors = [{ name = "EchoLifeBench authors" }]
 dependencies = []
 
+[project.scripts]
+echolifebench-score = "echolifebench.score:main"
+echolifebench-demo = "demo.app:main"
+
 [project.optional-dependencies]
 test = ["pytest>=7.4"]
 
 [tool.setuptools]
-packages = ["echolifebench"]
+packages = ["echolifebench", "demo"]
+
+[tool.setuptools.package-data]
+demo = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

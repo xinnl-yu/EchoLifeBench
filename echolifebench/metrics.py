@@ -83,12 +83,29 @@ def frame_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
 def point_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     records = [r for r in records if "distance" in r]
     out: dict[str, Any] = {"n": len(records)}
-    for thr in (0.02, 0.10):
+    for thr in (0.02, 0.05, 0.10):
         key = f"pck_{thr:.2f}"
         hits = [bool(r[key]) for r in records]
         out[key] = statistics.fmean(hits) if hits else None
     dists = [r["distance"] for r in records if r["distance"] is not None]
     out["median_distance"] = statistics.median(dists) if dists else None
+    return out
+
+
+def line_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    records = [r for r in records if "endpoint_distances" in r]
+    out: dict[str, Any] = {"n": len(records), "n_endpoints": 2 * len(records)}
+    for thr in (0.02, 0.05, 0.10):
+        key = f"pck_{thr:.2f}"
+        hits = [bool(hit) for record in records for hit in record[key]]
+        out[key] = statistics.fmean(hits) if hits else None
+    distances = [
+        distance
+        for record in records
+        for distance in record["endpoint_distances"]
+        if distance is not None
+    ]
+    out["median_endpoint_distance"] = statistics.median(distances) if distances else None
     return out
 
 
@@ -106,7 +123,25 @@ def measurement_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
             by_unit[unit].append(r["abs_error"])
         if r.get("rel_error") is not None:
             rel_by_unit[unit].append(r["rel_error"])
-    out: dict[str, Any] = {"n": len(records), "unit_mismatch": mismatched, "by_unit": {}}
+    out: dict[str, Any] = {
+        "n": len(records),
+        "n_valid": sum(bool(r.get("valid")) for r in records),
+        "valid_numeric_rate": statistics.fmean(bool(r.get("valid")) for r in records)
+        if records
+        else None,
+        "relative_success_5pct": statistics.fmean(
+            bool(r.get("relative_success_5pct")) for r in records
+        )
+        if records
+        else None,
+        "relative_success_10pct": statistics.fmean(
+            bool(r.get("relative_success_10pct")) for r in records
+        )
+        if records
+        else None,
+        "unit_mismatch": mismatched,
+        "by_unit": {},
+    }
     for unit in sorted(by_unit):
         out["by_unit"][unit] = {
             "n": len(by_unit[unit]),
@@ -123,6 +158,8 @@ def task_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     if family == "localization":
         if records[0].get("loc_kind") == "point":
             return point_metrics(records)
+        if records[0].get("loc_kind") == "line":
+            return line_metrics(records)
         return frame_metrics(records)
     return measurement_metrics(records)
 

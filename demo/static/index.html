@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Synthetic-data demonstration of EchoLifeBench scoring." />
+    <title>EchoLifeBench · Scoring room</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">Skip to workspace</a>
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">EchoLifeBench / local demonstration</p>
+        <h1>Read the echo.<br /><span>Test the score.</span></h1>
+      </div>
+      <div class="scope-note">
+        <strong>Synthetic examples only</strong>
+        <span>No clinical image, identifier, or private benchmark item is loaded.</span>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace">
+      <aside class="task-rail" aria-label="Demo tasks">
+        <div class="rail-heading">
+          <span>Task set</span>
+          <output id="task-count">—</output>
+        </div>
+        <div id="task-list" class="task-list"></div>
+      </aside>
+
+      <section class="viewport-panel" aria-labelledby="current-task">
+        <div class="panel-bar">
+          <div>
+            <span id="dataset" class="dataset">Loading</span>
+            <h2 id="current-task">Preparing example…</h2>
+          </div>
+          <span id="track" class="track-chip">Track —</span>
+        </div>
+
+        <div id="echo-viewport" class="echo-viewport" data-family="classification">
+          <div class="scan-sector" aria-hidden="true">
+            <div class="anatomy anatomy-a"></div>
+            <div class="anatomy anatomy-b"></div>
+            <div class="scan-line"></div>
+          </div>
+          <div class="coordinate-labels" aria-hidden="true">
+            <span>0,0</span><span>normalized canvas</span><span>1,1</span>
+          </div>
+          <p class="synthetic-label">SYNTHETIC ULTRASOUND FIELD</p>
+        </div>
+
+        <div class="question-block">
+          <p id="prompt">Loading prompt…</p>
+          <div id="options" class="options" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="console-panel" aria-labelledby="response-heading">
+        <div class="console-heading">
+          <p class="eyebrow">Evaluator console</p>
+          <h2 id="response-heading">Model response</h2>
+        </div>
+        <label for="response">Paste or type the final response</label>
+        <textarea id="response" rows="8" spellcheck="false" placeholder="Answer: A"></textarea>
+        <button id="score-button" type="button">Score response</button>
+
+        <div id="result" class="result" data-state="idle" aria-live="polite">
+          <div class="result-status">
+            <span id="result-mark">·</span>
+            <div>
+              <strong id="result-title">Waiting for a response</strong>
+              <p id="result-detail">The server applies the same parser used by the Python package.</p>
+            </div>
+          </div>
+          <pre id="result-json">{ }</pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>EchoLifeBench evaluation toolkit</span>
+      <span>Option-ID scoring · cluster-aware metrics · open response parsing</span>
+    </footer>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

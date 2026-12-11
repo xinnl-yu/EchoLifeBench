@@ -38,7 +38,11 @@ class Item:
         if self.task_family == "classification":
             return "option_id"
         if self.task_family == "localization":
-            return "frame_index" if "frame_index" in self.answer else "point"
+            if "frame_index" in self.answer:
+                return "frame_index"
+            if "points" in self.answer:
+                return "line"
+            return "point"
         return "value"
 
     @property
@@ -105,8 +109,21 @@ def parse_item(raw: dict[str, Any]) -> Item:
                 raise ValueError(f"{where}: Track A localization needs 'option_id'")
             if item.answer["option_id"] not in {o.id for o in item.options}:
                 raise ValueError(f"{where}: gold option {item.answer['option_id']!r} not in options")
+        elif "points" in item.answer:
+            points = item.answer["points"]
+            if (
+                not isinstance(points, list)
+                or len(points) != 2
+                or any(
+                    not isinstance(point, dict) or not {"x", "y"} <= set(point)
+                    for point in points
+                )
+            ):
+                raise ValueError(f"{where}: line localization needs two x/y points")
         elif not ({"frame_index"} <= set(item.answer) or {"x", "y"} <= set(item.answer)):
-            raise ValueError(f"{where}: localization answer needs 'frame_index' or 'x'/'y'")
+            raise ValueError(
+                f"{where}: localization answer needs 'frame_index', 'x'/'y', or two 'points'"
+            )
     else:
         if "value" not in item.answer or "unit" not in item.answer:
             raise ValueError(f"{where}: measurement answer needs 'value' and 'unit'")

@@ -5,11 +5,25 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .parsing import parse_frame_index, parse_measurement, parse_option_id, parse_point
+from .parsing import parse_frame_index, parse_line, parse_measurement, parse_option_id, parse_point
 from .schema import Item
 
 FRAME_TOLERANCE = 1
-PCK_THRESHOLDS = (0.02, 0.10)
+PCK_THRESHOLDS = (0.02, 0.05, 0.10)
+
+
+def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def _match_endpoints(
+    predicted: tuple[tuple[float, float], tuple[float, float]],
+    reference: tuple[tuple[float, float], tuple[float, float]],
+) -> tuple[float, float]:
+    """Return endpoint distances after minimum-total-distance matching."""
+    direct = (_distance(predicted[0], reference[0]), _distance(predicted[1], reference[1]))
+    swapped = (_distance(predicted[0], reference[1]), _distance(predicted[1], reference[0]))
+    return direct if sum(direct) <= sum(swapped) else swapped
 
 
 def score_item(item: Item, response: str) -> dict[str, Any]:
@@ -57,6 +71,20 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
         record["exact"] = diff == 0
         record["within_tolerance"] = diff is not None and diff <= FRAME_TOLERANCE
 
+    elif item.task_family == "localization" and "points" in item.answer:
+        candidate = parse_line(response)
+        gold = tuple((float(point["x"]), float(point["y"])) for point in item.answer["points"])
+        record["loc_kind"] = "line"
+        record["valid"] = candidate is not None
+        record["prediction"] = candidate
+        record["reference"] = gold
+        distances = _match_endpoints(candidate, gold) if candidate else (None, None)
+        record["endpoint_distances"] = distances
+        for thr in PCK_THRESHOLDS:
+            record[f"pck_{thr:.2f}"] = [
+                distance is not None and distance <= thr for distance in distances
+            ]
+
     elif item.task_family == "localization":
         candidate = parse_point(response)
         gold = (float(item.answer["x"]), float(item.answer["y"]))
@@ -64,7 +92,7 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
         record["valid"] = candidate is not None
         record["prediction"] = candidate
         record["reference"] = gold
-        dist = math.hypot(candidate[0] - gold[0], candidate[1] - gold[1]) if candidate else None
+        dist = _distance(candidate, gold) if candidate else None
         record["distance"] = dist
         for thr in PCK_THRESHOLDS:
             record[f"pck_{thr:.2f}"] = dist is not None and dist <= thr
@@ -86,4 +114,10 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
                 abs_error = abs(value - gold_value)
                 record["abs_error"] = abs_error
                 record["rel_error"] = abs_error / abs(gold_value) if gold_value else None
+                record["relative_success_5pct"] = (
+                    value == gold_value if gold_value == 0 else record["rel_error"] <= 0.05
+                )
+                record["relative_success_10pct"] = (
+                    value == gold_value if gold_value == 0 else record["rel_error"] <= 0.10
+                )
     return record

@@ -11,6 +11,7 @@ responses as failures rather than dropping them.
 | Localization, Track A | option ID | same as above |
 | Localization, Track B (frame) | integer | `Frame index: 12`, `index 12`, `12th frame` |
 | Localization, Track B (point) | `(x, y)` | `[0.51, 0.47]`, `x=0.51, y=0.47` |
+| Localization, Track B (line) | two endpoint pairs | `[0.2, 0.3] to [0.8, 0.7]` |
 | Measurement, Track B | value + unit | `58.5%`, `4.2 cm`, `1 234 px` |
 
 If nothing parseable is found, the item is recorded as `valid: false`.
@@ -31,14 +32,21 @@ predicted-only column, so they lower every metric instead of being discarded.
 Tolerance accuracy counts predictions within ±1 frame, the benchmark's primary
 readout for temporal localization.
 
-**Point localization.** PCK@0.02 and PCK@0.10 use the Euclidean distance between
+**Point localization.** PCK@0.02, PCK@0.05 and PCK@0.10 use the Euclidean distance between
 the predicted and reference points in the normalized image canvas; a hit
 requires `distance <= threshold`.
 
-**Measurement.** Absolute error is computed in the reference unit after unit
-normalization; relative error is `|pred − ref| / |ref|`. Results are reported as
-median absolute error (MedAE) and median relative error, grouped by unit, so
-percentages and centimetres are never pooled.
+**Line localization.** The two predicted endpoints are unordered. They are
+matched to the reference endpoints by minimum total Euclidean distance, then
+scored separately at PCK@0.02, PCK@0.05 and PCK@0.10. An invalid line response
+contributes two failed endpoints.
+
+**Measurement.** A valid response contains exactly one finite value and an
+explicit supported unit. Absolute error is computed in the reference unit after
+unit normalization; relative error is `|pred − ref| / |ref|`. Results include
+median absolute error (MedAE) among valid responses, valid-numeric rate, and
+relative-error success at 5% and 10%. Invalid responses fail the success-rate
+metrics. For a zero reference value, only an exact prediction succeeds.
 
 ## Confidence intervals
 

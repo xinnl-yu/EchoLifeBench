@@ -5,3 +5,16 @@ __pycache__/
 build/
 dist/
 .venv/
+.env
+.env.*
+*.dcm
+*.dicom
+*.nii
+*.nii.gz
+*.pem
+*.p12
+*.pfx
+data/
+private/
+outputs/
+reports/

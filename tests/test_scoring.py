@@ -27,7 +27,7 @@ def _by_id(items):
 
 
 def test_examples_load(items):
-    assert len(items) == 6
+    assert len(items) == 7
     assert {i.task_family for i in items} == {"classification", "localization", "measurement"}
 
 
@@ -38,6 +38,12 @@ def test_classification_correct_and_invalid(items):
 
     invalid = score_item(by_id["example-fetal-diagnostic-001"], "I cannot determine this.")
     assert not invalid["valid"] and not invalid["correct"]
+
+    final_answer_wins = score_item(
+        by_id["example-camus-view-001"],
+        "Option B is less likely. Final answer: A",
+    )
+    assert final_answer_wins["correct"]
 
 
 def test_frame_tolerance(items):
@@ -65,13 +71,31 @@ def test_point_distance(items):
     record = score_item(by_id["example-camus-point-001"], "Point: [0.52, 0.46]")
     assert record["valid"]
     assert record["distance"] == pytest.approx(0.0141421, abs=1e-6)
-    assert record["pck_0.02"] and record["pck_0.10"]
+    assert record["pck_0.02"] and record["pck_0.05"] and record["pck_0.10"]
+
+
+def test_line_endpoint_matching(items):
+    by_id = _by_id(items)
+    record = score_item(
+        by_id["example-lvh-line-001"],
+        "Endpoints: [0.80, 0.70] to [0.20, 0.30]",
+    )
+    assert record["valid"]
+    assert all(record["pck_0.02"])
+
+
+def test_measurement_requires_one_number_and_unit(items):
+    by_id = _by_id(items)
+    no_unit = score_item(by_id["example-camus-ef-001"], "Measurement: 58.5")
+    assert not no_unit["valid"]
+    two_numbers = score_item(by_id["example-camus-ef-001"], "Between 55% and 60%")
+    assert not two_numbers["valid"]
 
 
 def test_evaluate_report(items, predictions):
     report = evaluate(items, predictions)
-    assert report["summary"]["n_items"] == 6
-    assert report["summary"]["n_valid"] == 5
+    assert report["summary"]["n_items"] == 7
+    assert report["summary"]["n_valid"] == 6
     assert report["by_task"]["CAMUS-VIEW-2C"]["balanced_accuracy"] == 1.0
     frame = report["by_task"]["CAMUS-KEYFRAME-LOC [frame]"]
     assert frame["exact_accuracy"] == 0.0 and frame["tolerance_accuracy"] == 1.0

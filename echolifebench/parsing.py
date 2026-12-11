@@ -7,6 +7,7 @@ token in the response.
 
 from __future__ import annotations
 
+import math
 import re
 
 _LETTER = re.compile(r"\b([A-Z])\b")
@@ -42,6 +43,12 @@ _XY = re.compile(
     r"x\s*(?:is|:|=)?\s*(-?\d+(?:\.\d+)?)\s*[,;]?\s*y\s*(?:is|:|=)?\s*(-?\d+(?:\.\d+)?)",
     re.IGNORECASE,
 )
+_LINE = re.compile(
+    r"[\[(]\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*[\])]"
+    r"\s*(?:,|;|to|and|->|\u2192)\s*"
+    r"[\[(]\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*[\])]",
+    re.IGNORECASE,
+)
 
 
 def parse_option_id(text: str, valid_ids: list[str]) -> str | None:
@@ -49,11 +56,14 @@ def parse_option_id(text: str, valid_ids: list[str]) -> str | None:
     if not text:
         return None
     valid = set(valid_ids)
+    structured_hits: list[tuple[int, str]] = []
     for pattern in _OPTION_PATTERNS:
         for match in pattern.finditer(text):
             candidate = match.group(1).upper()
             if candidate in valid:
-                return candidate
+                structured_hits.append((match.start(), candidate))
+    if structured_hits:
+        return max(structured_hits, key=lambda hit: hit[0])[1]
     # last resort: the last standalone capital letter that is a valid option
     hits = [m.group(1).upper() for m in _LETTER.finditer(text) if m.group(1).upper() in valid]
     return hits[-1] if hits else None
@@ -77,15 +87,24 @@ def _normalize_unit(unit: str | None) -> str | None:
 
 
 def parse_measurement(text: str, default_unit: str) -> tuple[float, str] | None:
-    """Return ``(value, unit)`` in normalized units, or ``None``."""
+    """Return one explicitly unit-tagged finite value in normalized units.
+
+    EchoLifeBench measurement responses must contain exactly one numerical
+    value and the requested unit. Responses with multiple numbers or an
+    omitted unit are invalid rather than silently guessed.
+    """
     if not text:
         return None
     candidates = [m for m in _NUMBER_UNIT.finditer(text) if m.group(1)]
-    if not candidates:
+    if len(candidates) != 1:
         return None
-    match = candidates[-1]
+    match = candidates[0]
     value = float(match.group(1))
-    unit = _normalize_unit(match.group(2)) or default_unit
+    if not math.isfinite(value) or match.group(2) is None:
+        return None
+    unit = _normalize_unit(match.group(2))
+    if unit is None:
+        return None
     if unit == "mm":
         value, unit = value / 10.0, "cm"
     if unit not in {"percent", "cm", "px", "px2"}:
@@ -100,3 +119,16 @@ def parse_point(text: str) -> tuple[float, float] | None:
     if not match:
         return None
     return float(match.group(1)), float(match.group(2))
+
+
+def parse_line(text: str) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Parse two unordered normalized endpoints from a response."""
+    if not text:
+        return None
+    match = _LINE.search(text)
+    if not match:
+        return None
+    return (
+        (float(match.group(1)), float(match.group(2))),
+        (float(match.group(3)), float(match.group(4))),
+    )

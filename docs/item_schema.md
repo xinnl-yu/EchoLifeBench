@@ -24,6 +24,8 @@ Every line of an item file is one JSON object. The loader in
 {"option_id": "C", "class": "12"}           // Track A localization (frame index options)
 {"frame_index": 12}                          // Track B frame localization
 {"x": 0.51, "y": 0.47}                       // Track B point localization (normalized canvas)
+{"points": [{"x": 0.2, "y": 0.3},           // Track B unordered line endpoints
+            {"x": 0.8, "y": 0.7}]}
 {"value": 62.0, "unit": "percent"}           // Track B measurement
 ```
 
@@ -39,5 +41,6 @@ A prediction file is JSONL with one record per item:
 ```
 
 Responses may contain a short evidence statement before the structured answer;
-the parser extracts the option ID, frame index, number/unit or coordinate pair.
+the parser extracts the option ID, frame index, number/unit, coordinate pair,
+or pair of line endpoints.
 Items with no prediction are scored as invalid.
