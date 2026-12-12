@@ -6,10 +6,8 @@ import math
 from typing import Any
 
 from .parsing import parse_frame_index, parse_line, parse_measurement, parse_option_id, parse_point
+from .protocol import FRAME_TOLERANCE, PCK_THRESHOLDS
 from .schema import Item
-
-FRAME_TOLERANCE = 1
-PCK_THRESHOLDS = (0.02, 0.05, 0.10)
 
 
 def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -34,16 +32,18 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
     """
     record: dict[str, Any] = {
         "item_id": item.item_id,
+        "dataset": item.dataset,
         "task_id": item.task_id,
         "task_family": item.task_family,
         "track": item.track,
+        "atomic_target": item.atomic_target,
         "valid": False,
     }
     cluster = item.meta.get("cluster")
     if cluster is not None:
         record["cluster"] = cluster
 
-    if "option_id" in item.answer:  # Track A fixed choice
+    if item.track == "A":  # Track A is always an option-ID fixed choice
         candidate = parse_option_id(response, [o.id for o in item.options])
         gold_option = item.answer["option_id"]
         record["valid"] = candidate is not None
@@ -51,18 +51,20 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
         record["prediction"] = candidate
         record["reference"] = gold_option
         if item.task_family == "classification":
+            record["score_kind"] = "classification"
             record["reference_class"] = item.gold_class()
             record["prediction_class"] = item.class_of_option(candidate)
-        elif item.task_family == "localization":
-            record["loc_kind"] = "option"
-            record["exact"] = record["correct"]
-            record["within_tolerance"] = record["correct"]
-            record["abs_diff"] = 0 if record["correct"] else None
+            record["reference_classes"] = sorted(
+                {option.cls or option.id for option in item.options}
+            )
+        else:
+            record["score_kind"] = "fixed_choice"
 
     elif item.task_family == "localization" and "frame_index" in item.answer:
         candidate = parse_frame_index(response)
         gold = int(item.answer["frame_index"])
         record["loc_kind"] = "frame"
+        record["score_kind"] = "frame"
         record["valid"] = candidate is not None
         record["prediction"] = candidate
         record["reference"] = gold
@@ -75,6 +77,7 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
         candidate = parse_line(response)
         gold = tuple((float(point["x"]), float(point["y"])) for point in item.answer["points"])
         record["loc_kind"] = "line"
+        record["score_kind"] = "line"
         record["valid"] = candidate is not None
         record["prediction"] = candidate
         record["reference"] = gold
@@ -89,6 +92,7 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
         candidate = parse_point(response)
         gold = (float(item.answer["x"]), float(item.answer["y"]))
         record["loc_kind"] = "point"
+        record["score_kind"] = "point"
         record["valid"] = candidate is not None
         record["prediction"] = candidate
         record["reference"] = gold
@@ -98,6 +102,7 @@ def score_item(item: Item, response: str) -> dict[str, Any]:
             record[f"pck_{thr:.2f}"] = dist is not None and dist <= thr
 
     else:  # measurement
+        record["score_kind"] = "measurement"
         gold_value = float(item.answer["value"])
         gold_unit = item.answer["unit"]
         parsed = parse_measurement(response, gold_unit)

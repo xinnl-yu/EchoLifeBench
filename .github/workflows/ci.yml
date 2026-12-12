@@ -22,3 +22,13 @@ jobs:
       - run: python -m pytest -q
       - run: python scripts/privacy_check.py
       - run: node --check demo/static/app.js
+      - name: Build and inspect wheel
+        run: |
+          python -m pip wheel . --no-deps -w wheelhouse
+          python scripts/check_wheel.py wheelhouse
+      - name: Smoke-test installed wheel
+        run: |
+          python -m venv wheel-smoke
+          wheel-smoke/bin/python -m pip install wheelhouse/*.whl
+          cd "${RUNNER_TEMP}"
+          "${GITHUB_WORKSPACE}/wheel-smoke/bin/python" -c "from demo.app import DemoHandler; assert len(DemoHandler.items) == 7"

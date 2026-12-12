@@ -2,8 +2,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.egg-info/
-build/
-dist/
+/build/
+/dist/
+/wheelhouse/
+/wheel-smoke/
 .venv/
 .env
 .env.*
@@ -14,7 +16,7 @@ dist/
 *.pem
 *.p12
 *.pfx
-data/
-private/
-outputs/
-reports/
+/data/
+/private/
+/outputs/
+/reports/

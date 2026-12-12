@@ -4,13 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "echolifebench"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Evaluation utilities for the EchoLifeBench echocardiography benchmark"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "EchoLifeBench authors" }]
-dependencies = []
+dependencies = ["numpy>=1.24"]
 
 [project.scripts]
 echolifebench-score = "echolifebench.score:main"
@@ -23,7 +22,10 @@ test = ["pytest>=7.4"]
 packages = ["echolifebench", "demo"]
 
 [tool.setuptools.package-data]
-demo = ["static/*"]
+demo = ["static/*", "data/*.jsonl"]
+
+[tool.setuptools.dynamic]
+version = { attr = "echolifebench._version.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -4,7 +4,9 @@
 2. Add or update tests for every scoring change.
 3. Run `python -m pytest -q`.
 4. Run `python scripts/privacy_check.py`.
-5. Confirm that no clinical data, credentials, private paths, or restricted
+5. Run `python scripts/privacy_check.py --all-files` before a public release.
+6. Build and inspect the wheel with `python scripts/check_wheel.py wheelhouse`.
+7. Confirm that no clinical data, credentials, private paths, or restricted
    dataset artifacts are included.
 
 Changes to scoring semantics must update `docs/scoring_rules.md` and include a

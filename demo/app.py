@@ -1,4 +1,4 @@
-"""Serve the dependency-free EchoLifeBench browser demo.
+"""Serve the local EchoLifeBench browser demo.
 
 The demo uses only synthetic records from ``examples/items.jsonl``. It never
 loads clinical images, patient identifiers, or private benchmark answers.
@@ -11,15 +11,21 @@ import json
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from echolifebench import load_items, score_item
+from echolifebench import parse_item, score_item
 
-ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-EXAMPLE_ITEMS = ROOT / "examples" / "items.jsonl"
+DEMO_ITEMS = files("demo").joinpath("data/items.jsonl")
+MAX_REQUEST_BYTES = 64 * 1024
+
+
+def _load_demo_items() -> list[Any]:
+    text = DEMO_ITEMS.read_text(encoding="utf-8")
+    return [parse_item(json.loads(line)) for line in text.splitlines() if line.strip()]
 
 
 def _public_item(item: Any) -> dict[str, Any]:
@@ -37,10 +43,58 @@ def _public_item(item: Any) -> dict[str, Any]:
     }
 
 
+def _primary_pass(record: dict[str, Any]) -> bool:
+    """Return the demo's primary pass/fail interpretation for one score record."""
+    if not record.get("valid"):
+        return False
+    for key in ("correct", "within_tolerance", "pck_0.05", "relative_success_10pct"):
+        if key not in record:
+            continue
+        value = record[key]
+        return all(value) if isinstance(value, list) else bool(value)
+    return False
+
+
+def _public_score_record(record: dict[str, Any]) -> dict[str, Any]:
+    """Remove reference answers and attach an explicit demo pass/fail field."""
+    public = {
+        key: value
+        for key, value in record.items()
+        if key not in {"reference", "reference_class"}
+    }
+    public["passed"] = _primary_pass(record)
+    return public
+
+
+class InvalidRequest(Exception):
+    """Raised when the score request body is not a well-formed object."""
+
+
+def _score_request(body: Any, items_by_id: dict[str, Any]) -> dict[str, Any]:
+    """Validate a decoded score request and return the public score record.
+
+    The API accepts exactly one JSON object with a string ``item_id`` and an
+    optional string ``response``. Arrays, numbers, ``null`` and non-string
+    fields are rejected instead of being coerced with ``str()``.
+    """
+    if not isinstance(body, dict):
+        raise InvalidRequest("request body must be a JSON object")
+    item_id = body.get("item_id")
+    if not isinstance(item_id, str) or not item_id:
+        raise InvalidRequest("item_id must be a non-empty string")
+    response = body.get("response", "")
+    if not isinstance(response, str):
+        raise InvalidRequest("response must be a string")
+    item = items_by_id.get(item_id)
+    if item is None:
+        raise InvalidRequest("unknown item_id")
+    return _public_score_record(score_item(item, response))
+
+
 class DemoHandler(SimpleHTTPRequestHandler):
     """Static-file and JSON API handler for the local demo."""
 
-    items = load_items(EXAMPLE_ITEMS)
+    items = _load_demo_items()
     items_by_id = {item.item_id: item for item in items}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -82,17 +136,24 @@ class DemoHandler(SimpleHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if length < 0 or length > MAX_REQUEST_BYTES:
+                self._send_json(
+                    {"error": "request_too_large", "message": "Request body exceeds 64 KiB."},
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                )
+                return
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            item_id = str(body.get("item_id", ""))
-            response = str(body.get("response", ""))
-            item = self.items_by_id[item_id]
-        except (ValueError, json.JSONDecodeError, KeyError):
+            payload = _score_request(body, self.items_by_id)
+        except (ValueError, InvalidRequest):
             self._send_json(
-                {"error": "invalid_request", "message": "Provide a known item_id and response."},
+                {
+                    "error": "invalid_request",
+                    "message": "Send a JSON object with a known item_id and a string response.",
+                },
                 HTTPStatus.BAD_REQUEST,
             )
             return
-        self._send_json(score_item(item, response))
+        self._send_json(payload)
 
     def log_message(self, format: str, *args: Any) -> None:
         print(f"[demo] {self.address_string()} - {format % args}")

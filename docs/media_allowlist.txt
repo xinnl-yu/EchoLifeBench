@@ -1,0 +1,9 @@
+# Media files approved for public release.
+#
+# One repository-relative POSIX path per line. Blank lines and '#' comments are
+# ignored. Every raster image or video in this tree must be listed here after a
+# human check that it contains no patient pixels, identifiers, overlays, or
+# device annotations. The privacy scan rejects all other media.
+#
+# Example:
+#   figures/fig1_pipeline_diagram.png

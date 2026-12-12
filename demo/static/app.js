@@ -18,7 +18,9 @@ const resultJson = document.querySelector("#result-json");
 
 function responseHint(item) {
   if (item.options.length) return `Answer: ${item.options[0].id}`;
-  if (item.task_family === "measurement") return "Measurement: 58.5%";
+  if (item.task_family === "measurement") {
+    return "Systolic excursion appears reduced. Measurement: 58.5%";
+  }
   if (item.atomic_target.includes("line")) return "Endpoints: [0.2, 0.3] to [0.8, 0.7]";
   if (item.atomic_target.includes("frame")) return "Frame index: 12";
   return "Point: [0.51, 0.47]";
@@ -83,14 +85,12 @@ async function scoreResponse() {
     });
     const record = await request.json();
     if (!request.ok) throw new Error(record.message || "Scoring request failed");
-    const passed =
-      record.correct ?? record.within_tolerance ?? record["pck_0.05"] ?? record.valid;
-    const linePass = Array.isArray(passed) ? passed.every(Boolean) : Boolean(passed);
-    result.dataset.state = linePass ? "pass" : "fail";
-    resultMark.textContent = linePass ? "✓" : "×";
-    resultTitle.textContent = linePass ? "Scored as a hit" : "Scored as a miss";
+    const passed = Boolean(record.passed);
+    result.dataset.state = passed ? "pass" : "fail";
+    resultMark.textContent = passed ? "✓" : "×";
+    resultTitle.textContent = passed ? "Scored as a hit" : "Scored as a miss";
     resultDetail.textContent = record.valid
-      ? "The response was parsed successfully. Inspect the metric fields below."
+      ? "The response was parsed successfully. Pass/fail follows the task's primary demo threshold."
       : "The response did not satisfy the required structured format.";
     resultJson.textContent = JSON.stringify(record, null, 2);
   } catch (error) {

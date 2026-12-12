@@ -12,24 +12,45 @@ from .scoring import score_item
 
 
 def _group_key(record: dict[str, Any]) -> str:
-    """Split tasks that appear on both tracks or with two localization kinds."""
-    suffix = record.get("loc_kind", "")
-    return f"{record['task_id']} [{suffix}]" if suffix else record["task_id"]
+    """Split one task definition into its prespecified scored targets."""
+    score_kind = record.get("score_kind", record["task_family"])
+    target = record.get("atomic_target")
+    suffix = score_kind if not target else f"{target}; {score_kind}"
+    return f"{record['task_id']} [{suffix}]"
 
 
 def _family_key(record: dict[str, Any]) -> str:
-    if record["task_family"] != "localization":
-        return record["task_family"]
-    return f"localization_{record.get('loc_kind', 'frame')}"
+    score_kind = record.get("score_kind", record["task_family"])
+    if score_kind == "fixed_choice":
+        return f"{record['task_family']}_fixed_choice"
+    if record["task_family"] == "localization":
+        return f"localization_{score_kind}"
+    return record["task_family"]
 
 
 def _average_metrics(per_task: list[dict[str, Any]]) -> dict[str, Any]:
-    """Average scalar task-level metrics instead of pooling different class spaces."""
-    out: dict[str, Any] = {"n_tasks": len(per_task)}
-    keys = [k for k, v in per_task[0].items() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    """Aggregate counts and macro-average scalar metrics across scoring groups."""
+    out: dict[str, Any] = {"n_scoring_groups": len(per_task)}
+    count_keys = {"n", "n_valid", "n_endpoints", "unit_mismatch"}
+    excluded_keys = {"n_classes"}
+    keys = sorted(
+        {
+            key
+            for metrics in per_task
+            for key, value in metrics.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+    )
     for key in keys:
+        if key in excluded_keys:
+            continue
         values = [m[key] for m in per_task if isinstance(m.get(key), (int, float)) and not isinstance(m.get(key), bool)]
-        out[key] = statistics.fmean(values) if values else None
+        if not values:
+            out[key] = None
+        elif key in count_keys:
+            out[key] = sum(values)
+        else:
+            out[key] = statistics.fmean(values)
     return out
 
 
@@ -44,6 +65,7 @@ def evaluate(items: Iterable[Item], predictions: dict[str, str]) -> dict[str, An
         Mapping from ``item_id`` to the raw model response. Missing items are
         scored as invalid, so a model that refuses to answer is penalised.
     """
+    items = list(items)
     per_item: list[dict[str, Any]] = []
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in items:
@@ -63,7 +85,8 @@ def evaluate(items: Iterable[Item], predictions: dict[str, str]) -> dict[str, An
         "summary": {
             "n_items": len(per_item),
             "n_valid": sum(1 for r in per_item if r["valid"]),
-            "n_tasks": len(grouped),
+            "n_task_definitions": len({item.task_id for item in items}),
+            "n_scoring_groups": len(grouped),
             "by_family": {fam: _average_metrics(m) for fam, m in sorted(families.items())},
         },
     }

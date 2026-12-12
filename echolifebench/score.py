@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(json.dumps(report["summary"], indent=2, sort_keys=True, default=str))
     if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2, sort_keys=True, default=str), encoding="utf-8")
         print(f"\nfull report written to {args.out}")
     return 0

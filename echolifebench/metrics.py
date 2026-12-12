@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import math
-import random
+import hashlib
 import statistics
 from collections import defaultdict
 from typing import Any, Callable, Iterable, Sequence
+
+import numpy as np
+
+from .protocol import BOOTSTRAP_MASTER_SEED, BOOTSTRAP_RESAMPLES, PCK_THRESHOLDS
 
 INVALID = "INVALID"
 
@@ -37,33 +41,77 @@ def _mcc_gorodkin(matrix: list[list[int]]) -> float | None:
     den_a = n * n - sum(r * r for r in rows)
     den_b = n * n - sum(c * c for c in cols)
     if den_a <= 0 or den_b <= 0:
-        return None
+        # Match the manuscript analysis and sklearn convention for degenerate
+        # predictions (for example, every item predicted as INVALID).
+        return 0.0
     return num / math.sqrt(den_a * den_b)
 
 
-def classification_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+def _prespecified_labels(
+    records: Sequence[dict[str, Any]], labels: Sequence[str] | None
+) -> list[str]:
+    """Resolve the fixed reference-class vocabulary for one scored target."""
+    if labels is not None:
+        resolved = list(labels)
+    else:
+        vocabularies = {
+            tuple(record["reference_classes"])
+            for record in records
+            if record.get("reference_classes") is not None
+        }
+        if len(vocabularies) != 1:
+            raise ValueError(
+                "classification records must carry one consistent prespecified "
+                "reference_classes vocabulary"
+            )
+        resolved = list(vocabularies.pop())
+    if not resolved or len(resolved) != len(set(resolved)):
+        raise ValueError("reference classes must be non-empty and unique")
+    observed = {record.get("reference_class") for record in records}
+    outside = sorted(label for label in observed if label is not None and label not in resolved)
+    if outside:
+        raise ValueError(f"reference classes missing observed labels: {outside}")
+    return resolved
+
+
+def classification_metrics(
+    records: Sequence[dict[str, Any]], labels: Sequence[str] | None = None
+) -> dict[str, Any]:
     gold = [r["reference_class"] for r in records]
     pred = [r["prediction_class"] or INVALID for r in records]
-    labels = sorted({g for g in gold if g is not None})
-    if not labels:
-        return {"n": len(records)}
+    labels = _prespecified_labels(records, labels)
     matrix = _confusion(gold, pred, labels)
     k = len(labels)
-    recalls, f1s = [], []
+    recalls: list[float | None] = []
+    f1s: list[float] = []
     for i in range(k):
         tp = matrix[i][i]
         fn = sum(matrix[i]) - tp
-        fp = sum(matrix[j][i] for j in range(k))
-        recalls.append(tp / (tp + fn) if tp + fn else 0.0)
-        precision = tp / (tp + fp) if tp + fp else 0.0
-        f1s.append(2 * precision * recalls[-1] / (precision + recalls[-1]) if precision + recalls[-1] else 0.0)
+        fp = sum(matrix[j][i] for j in range(k)) - tp
+        recalls.append(tp / (tp + fn) if tp + fn else None)
+        denominator = 2 * tp + fp + fn
+        f1s.append(2 * tp / denominator if denominator else 0.0)
     return {
         "n": len(records),
         "n_classes": k,
-        "balanced_accuracy": statistics.fmean(recalls),
+        "balanced_accuracy": (
+            statistics.fmean(recall for recall in recalls if recall is not None)
+            if all(recall is not None for recall in recalls)
+            else None
+        ),
         "macro_f1": statistics.fmean(f1s),
         "mcc": _mcc_gorodkin(matrix),
         "per_class_recall": dict(zip(labels, recalls)),
+    }
+
+
+def fixed_choice_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Track A exact-match accuracy with invalid responses retained as failures."""
+    correct = [bool(record.get("correct")) for record in records]
+    return {
+        "n": len(records),
+        "n_valid": sum(bool(record.get("valid")) for record in records),
+        "exact_match_a": statistics.fmean(correct) if correct else None,
     }
 
 
@@ -83,7 +131,7 @@ def frame_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
 def point_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     records = [r for r in records if "distance" in r]
     out: dict[str, Any] = {"n": len(records)}
-    for thr in (0.02, 0.05, 0.10):
+    for thr in PCK_THRESHOLDS:
         key = f"pck_{thr:.2f}"
         hits = [bool(r[key]) for r in records]
         out[key] = statistics.fmean(hits) if hits else None
@@ -95,7 +143,7 @@ def point_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
 def line_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     records = [r for r in records if "endpoint_distances" in r]
     out: dict[str, Any] = {"n": len(records), "n_endpoints": 2 * len(records)}
-    for thr in (0.02, 0.05, 0.10):
+    for thr in PCK_THRESHOLDS:
         key = f"pck_{thr:.2f}"
         hits = [bool(hit) for record in records for hit in record[key]]
         out[key] = statistics.fmean(hits) if hits else None
@@ -152,6 +200,10 @@ def measurement_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
 
 
 def task_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    if not records:
+        raise ValueError("task_metrics requires at least one record")
+    if records[0].get("score_kind") == "fixed_choice":
+        return fixed_choice_metrics(records)
     family = records[0]["task_family"]
     if family == "classification":
         return classification_metrics(records)
@@ -164,32 +216,69 @@ def task_metrics(records: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return measurement_metrics(records)
 
 
+def derive_bootstrap_seed(master_seed: int, *components: str) -> int:
+    """Derive a stable child seed using the manuscript's SHA-256 schedule."""
+    if not components or any(not str(component).strip() for component in components):
+        raise ValueError("bootstrap seed components must be non-empty")
+    context = "|".join(str(component) for component in components)
+    digest = hashlib.sha256(f"{master_seed}|{context}".encode("utf-8")).hexdigest()
+    return int(digest[:16], 16)
+
+
+def _linear_quantile(values: Sequence[float], probability: float) -> float:
+    """NumPy-compatible linear quantile for an already sorted sequence."""
+    if not values:
+        raise ValueError("quantile requires at least one value")
+    position = (len(values) - 1) * probability
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return values[lower]
+    weight = position - lower
+    return values[lower] * (1.0 - weight) + values[upper] * weight
+
+
 def cluster_bootstrap(
     records: Sequence[dict[str, Any]],
     metric_fn: Callable[[Sequence[dict[str, Any]]], float | None],
+    *,
+    seed_context: Sequence[str],
     cluster_key: str = "cluster",
-    n_boot: int = 10_000,
-    seed: int = 0,
+    n_boot: int = BOOTSTRAP_RESAMPLES,
+    master_seed: int = BOOTSTRAP_MASTER_SEED,
 ) -> tuple[float | None, float | None]:
-    """Percentile cluster bootstrap over independent units (patients or videos)."""
+    """Manuscript-style percentile bootstrap over patient/video clusters.
+
+    ``seed_context`` must identify the model, task and metric (additional
+    components are allowed). Missing cluster identifiers are rejected instead
+    of silently changing the resampling unit.
+    """
+    if n_boot <= 0:
+        raise ValueError("n_boot must be positive")
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for i, r in enumerate(records):
-        groups[str(r.get(cluster_key, i))].append(r)
-    keys = list(groups)
+    for index, record in enumerate(records):
+        cluster = record.get(cluster_key)
+        if cluster is None or not str(cluster).strip():
+            raise ValueError(f"record {index} is missing required cluster key {cluster_key!r}")
+        groups[str(cluster)].append(record)
+    keys = sorted(groups)
     if len(keys) < 2:
         return None, None
-    rng = random.Random(seed)
+    rng = np.random.Generator(
+        np.random.PCG64(derive_bootstrap_seed(master_seed, *seed_context))
+    )
     values: list[float] = []
     for _ in range(n_boot):
         sample: list[dict[str, Any]] = []
-        for _ in keys:
-            sample.extend(groups[rng.choice(keys)])
+        indices = rng.integers(0, len(keys), size=len(keys))
+        for index in indices:
+            sample.extend(groups[keys[int(index)]])
         v = metric_fn(sample)
         if v is not None and not math.isnan(v):
             values.append(v)
     if not values:
         return None, None
     values.sort()
-    lo = values[int(0.025 * (len(values) - 1))]
-    hi = values[int(0.975 * (len(values) - 1))]
+    lo = _linear_quantile(values, 0.025)
+    hi = _linear_quantile(values, 0.975)
     return lo, hi
